@@ -1,0 +1,339 @@
+
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+
+
+type HomePost = {
+  postId: number
+  category: string
+  title: string
+  slug: string
+  shortDescription: string | null
+  thumbnailUrl: string | null
+  isFeatured: boolean
+  publishedAt: string | null
+}
+
+type HomePostsResponse = {
+  items?: HomePost[]
+}
+
+function formatHomePostDate(value: string | null) {
+  if (!value) return ''
+
+  const date = new Date(value)
+
+  if (Number.isNaN(date.getTime())) return ''
+
+  return new Intl.DateTimeFormat('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).format(date)
+}
+function HomePage() {
+    const [homePosts, setHomePosts] = useState<HomePost[]>([])
+  const [postsLoading, setPostsLoading] = useState(true)
+
+  useEffect(() => {
+    const controller = new AbortController()
+
+    async function loadHomePosts() {
+      try {
+        const response = await fetch(
+          'http://localhost:5054/api/posts?page=1&pageSize=8',
+          { signal: controller.signal }
+        )
+
+        if (!response.ok) {
+          throw new Error('Không tải được tin tức')
+        }
+
+        const data: HomePostsResponse = await response.json()
+
+        setHomePosts(
+          Array.isArray(data.items) ? data.items : []
+        )
+      } catch (error) {
+        if (error instanceof Error && error.name !== 'AbortError') {
+          console.error('Home news:', error)
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setPostsLoading(false)
+        }
+      }
+    }
+
+    loadHomePosts()
+
+    return () => controller.abort()
+  }, [])
+
+  const featuredHomePost =
+    homePosts.find(post => post.category === 'Promotion' && post.isFeatured) ||
+    homePosts.find(post => post.isFeatured) ||
+    homePosts[0] ||
+    null
+
+  const otherHomePosts = homePosts
+    .filter(post => post.postId !== featuredHomePost?.postId)
+    .slice(0, 3)
+return (
+    <>
+      <section className="hero-section">
+        <div className="container hero-content">
+          <div className="hero-text">
+            <div className="hero-label">
+              <span className="status-dot"></span>
+              CÔNG NGHỆ KẾT NỐI TƯƠNG LAI
+            </div>
+
+            <h1>
+              Kết nối không giới hạn.
+              <span> Kiến tạo tương lai số.</span>
+            </h1>
+
+            <p>
+              Khám phá hệ sinh thái dịch vụ viễn thông với Internet
+              tốc độ cao, truyền hình giải trí và các giải pháp
+              kết nối dành cho mọi gia đình.
+            </p>
+
+            <div className="hero-actions">
+              <Link to="/dich-vu" className="primary-button">
+                Khám phá dịch vụ <span>→</span>
+              </Link>
+
+              <Link to="/dang-ky" className="secondary-button">
+                Đăng ký dịch vụ
+              </Link>
+            </div>
+
+            <div className="hero-note">
+              <span>✓</span> Kết nối ổn định
+              <span>✓</span> Dịch vụ đa dạng
+              <span>✓</span> Hỗ trợ tận tâm
+            </div>
+          </div>
+
+          <div className="hero-visual">
+            <div className="visual-orbit orbit-one"></div>
+            <div className="visual-orbit orbit-two"></div>
+
+            <div className="visual-main">
+              <div className="visual-globe">🌐</div>
+              <div className="visual-signal signal-one">✦</div>
+              <div className="visual-signal signal-two">✦</div>
+
+              <div className="visual-caption">
+                <strong>VNPT</strong>
+                <span>Kết nối mọi nhà</span>
+              </div>
+            </div>
+
+            <div className="floating-card floating-top">
+              <span className="floating-icon">⚡</span>
+              <div>
+                <strong>Tốc độ vượt trội</strong>
+                <small>Trải nghiệm kết nối</small>
+              </div>
+            </div>
+
+            <div className="floating-card floating-bottom">
+              <span className="floating-icon">📡</span>
+              <div>
+                <strong>Kết nối thông minh</strong>
+                <small>Cho cuộc sống số</small>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="hero-decoration"></div>
+      </section>
+
+      <section className="benefits-section">
+        <div className="container benefits-grid">
+          <div className="benefit-item">
+            <span className="benefit-icon">🌐</span>
+            <div>
+              <strong>Internet tốc độ cao</strong>
+              <small>Kết nối nhanh và ổn định</small>
+            </div>
+          </div>
+
+          <div className="benefit-item">
+            <span className="benefit-icon">📺</span>
+            <div>
+              <strong>Giải trí đa dạng</strong>
+              <small>Nội dung dành cho gia đình</small>
+            </div>
+          </div>
+
+          <div className="benefit-item">
+            <span className="benefit-icon">📱</span>
+            <div>
+              <strong>Liên lạc linh hoạt</strong>
+              <small>Kết nối mọi lúc mọi nơi</small>
+            </div>
+          </div>
+
+          <div className="benefit-item">
+            <span className="benefit-icon">🎧</span>
+            <div>
+              <strong>Hỗ trợ khách hàng</strong>
+              <small>Đồng hành trong quá trình sử dụng</small>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section className="home-news-section">
+        <div className="container">
+          <div className="home-news-heading">
+            <div>
+              <span className="home-news-eyebrow">
+                CẬP NHẬT TỪ VNPT
+              </span>
+              <h2>Tin tức & Khuyến mãi</h2>
+              <p>
+                Khám phá tin tức mới nhất và những ưu đãi dành cho khách hàng.
+              </p>
+            </div>
+
+            <Link to="/tin-tuc" className="home-news-view-all">
+              Xem tất cả tin tức <span>→</span>
+            </Link>
+          </div>
+
+          {postsLoading ? (
+            <div className="home-news-empty">
+              Đang tải tin tức và chương trình khuyến mãi...
+            </div>
+          ) : homePosts.length === 0 ? (
+            <div className="home-news-empty">
+              Tin tức và chương trình khuyến mãi đang được cập nhật.
+              <Link to="/tin-tuc"> Xem trang tin tức →</Link>
+            </div>
+          ) : (
+            <>
+              {featuredHomePost && (
+                <article className="home-news-featured">
+                  <Link
+                    to="/tin-tuc"
+                    className="home-news-featured-image"
+                  >
+                    {featuredHomePost.thumbnailUrl ? (
+                      <img
+                        src={featuredHomePost.thumbnailUrl}
+                        alt={featuredHomePost.title}
+                      />
+                    ) : (
+                      <span className="home-news-image-placeholder">
+                        VNPT
+                      </span>
+                    )}
+                    <span className="home-news-featured-tag">
+                      {featuredHomePost.category === 'Promotion'
+                        ? 'KHUYẾN MÃI NỔI BẬT'
+                        : 'TIN TỨC NỔI BẬT'}
+                    </span>
+                  </Link>
+
+                  <div className="home-news-featured-content">
+                    <span className="home-news-category">
+                      {featuredHomePost.category === 'Promotion'
+                        ? 'Khuyến mãi'
+                        : 'Tin tức VNPT'}
+                    </span>
+
+                    <time>
+                      {formatHomePostDate(featuredHomePost.publishedAt)}
+                    </time>
+
+                    <h3>{featuredHomePost.title}</h3>
+
+                    <p>
+                      {featuredHomePost.shortDescription ||
+                        'Cập nhật thông tin mới nhất từ VNPT.'}
+                    </p>
+
+                    <Link to="/tin-tuc" className="home-news-read-more">
+                      Xem chi tiết <span>→</span>
+                    </Link>
+                  </div>
+                </article>
+              )}
+
+              {otherHomePosts.length > 0 && (
+                <div className="home-news-grid">
+                  {otherHomePosts.map(post => (
+                    <article className="home-news-card" key={post.postId}>
+                      <Link to="/tin-tuc" className="home-news-card-image">
+                        {post.thumbnailUrl ? (
+                          <img
+                            src={post.thumbnailUrl}
+                            alt={post.title}
+                            loading="lazy"
+                          />
+                        ) : (
+                          <span className="home-news-image-placeholder">
+                            VNPT
+                          </span>
+                        )}
+                      </Link>
+
+                      <div className="home-news-card-content">
+                        <div className="home-news-card-meta">
+                          <span className="home-news-category">
+                            {post.category === 'Promotion'
+                              ? 'Khuyến mãi'
+                              : 'Tin tức'}
+                          </span>
+                          <time>
+                            {formatHomePostDate(post.publishedAt)}
+                          </time>
+                        </div>
+
+                        <h3>{post.title}</h3>
+
+                        <p>
+                          {post.shortDescription ||
+                            'Xem thông tin chi tiết tại VNPT.'}
+                        </p>
+
+                        <Link to="/tin-tuc" className="home-news-read-more">
+                          Đọc tiếp <span>→</span>
+                        </Link>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </section>
+
+
+      <section className="contact-section">
+        <div className="container contact-content">
+          <div>
+            <span className="section-label">BẮT ĐẦU KẾT NỐI</span>
+            <h2>Bạn đang tìm kiếm giải pháp phù hợp?</h2>
+            <p>
+              Khám phá các dịch vụ và gói cước để tìm lựa chọn phù hợp
+              với nhu cầu của bạn.
+            </p>
+          </div>
+
+          <Link to="/dich-vu" className="contact-button">
+            Xem dịch vụ ngay <span>→</span>
+          </Link>
+        </div>
+      </section>
+    </>
+  )
+}
+
+export default HomePage

@@ -1,0 +1,406 @@
+﻿.subscription-page {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.subscription-alert-panel {
+  padding: 22px;
+  border: 1px solid #f0d6a8;
+  border-radius: 14px;
+  background: #fffaf1;
+}
+
+.subscription-alert-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+
+.subscription-alert-heading h2 {
+  margin: 6px 0;
+  color: #173b61;
+  font-size: 20px;
+}
+
+.subscription-alert-heading p,
+.subscription-empty-alert {
+  margin: 0;
+  color: #64748b;
+}
+
+.subscription-alert-count {
+  display: grid;
+  place-items: center;
+  min-width: 52px;
+  height: 52px;
+  padding: 0 12px;
+  border-radius: 14px;
+  background: #fff0d8;
+  color: #a85c00;
+  font-size: 24px;
+}
+
+.subscription-expiring-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.subscription-expiring-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 16px;
+  border: 1px solid #f1e4ce;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.subscription-expiring-item > div:first-child,
+.subscription-expiring-action {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.subscription-expiring-item strong {
+  color: #173b61;
+}
+
+.subscription-expiring-item span,
+.subscription-expiring-item small,
+.subscription-expiring-action span {
+  color: #64748b;
+  font-size: 13px;
+}
+
+.subscription-expiring-action {
+  align-items: flex-end;
+}
+
+.subscription-expiring-action button,
+.subscription-filters button,
+.subscription-save-button {
+  border: 0;
+  border-radius: 8px;
+  padding: 9px 14px;
+  background: #0072bc;
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.subscription-expiring-action button:hover,
+.subscription-filters button:hover,
+.subscription-save-button:hover {
+  background: #00549a;
+}
+
+.subscription-list-panel {
+  min-width: 0;
+}
+
+.subscription-filters {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) 210px auto;
+  gap: 10px;
+  margin: 18px 0;
+}
+
+.subscription-filters input,
+.subscription-filters select,
+.subscription-contact-form input,
+.subscription-contact-form select,
+.subscription-contact-form textarea {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid #d8e0e9;
+  border-radius: 8px;
+  background: #fff;
+  color: #24364b;
+  font: inherit;
+}
+
+.subscription-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.subscription-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.subscription-table th,
+.subscription-table td {
+  padding: 13px 12px;
+  border-bottom: 1px solid #e9edf2;
+  text-align: left;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.subscription-table th {
+  background: #f7f9fc;
+  color: #536579;
+  font-weight: 700;
+}
+
+.subscription-table td strong,
+.subscription-table td span,
+.subscription-table td small {
+  display: block;
+}
+
+.subscription-table td strong {
+  color: #173b61;
+}
+
+.subscription-table td span,
+.subscription-table td small {
+  margin-top: 4px;
+  color: #718096;
+  font-size: 12px;
+}
+
+.subscription-status {
+  display: inline-block !important;
+  width: fit-content;
+  padding: 5px 8px;
+  border-radius: 20px;
+  background: #edf2f7;
+  color: #475569 !important;
+  font-weight: 600;
+}
+
+.subscription-status.status-active {
+  background: #e7f7ee;
+  color: #187443 !important;
+}
+
+.subscription-status.status-expired,
+.subscription-status.status-cancelled {
+  background: #f1f3f5;
+  color: #64748b !important;
+}
+
+.subscription-status.status-pendingcancellation {
+  background: #fff3df;
+  color: #a85c00 !important;
+}
+
+.subscription-history-button,
+.subscription-pagination button {
+  padding: 8px 11px;
+  border: 1px solid #cbd8e5;
+  border-radius: 7px;
+  background: #fff;
+  color: #0068aa;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.subscription-history-button:hover,
+.subscription-pagination button:hover:not(:disabled) {
+  background: #eff7fd;
+}
+
+.subscription-pagination {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 18px;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.subscription-pagination > div {
+  display: flex;
+  gap: 8px;
+}
+
+.subscription-pagination button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.subscription-message {
+  padding: 28px 12px;
+  color: #64748b;
+  text-align: center;
+}
+
+.subscription-error {
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px solid #f2caca;
+  border-radius: 8px;
+  background: #fff3f3;
+  color: #b42318;
+  font-size: 13px;
+}
+
+.subscription-modal-backdrop {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 20px;
+  overflow-y: auto;
+  background: rgb(15 23 42 / 55%);
+}
+
+.subscription-modal {
+  width: min(680px, 100%);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  padding: 24px;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 20px 60px rgb(0 0 0 / 20%);
+}
+
+.subscription-modal-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid #e9edf2;
+}
+
+.subscription-modal-heading h2 {
+  margin: 5px 0;
+  color: #173b61;
+}
+
+.subscription-modal-heading p {
+  margin: 0;
+  color: #64748b;
+}
+
+.subscription-modal-close {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 24px;
+  cursor: pointer;
+}
+
+.subscription-contact-form {
+  display: grid;
+  gap: 13px;
+  padding: 18px 0;
+  border-bottom: 1px solid #e9edf2;
+}
+
+.subscription-contact-form h3,
+.subscription-contact-history h3 {
+  margin: 0;
+  color: #173b61;
+  font-size: 16px;
+}
+
+.subscription-contact-form label {
+  display: grid;
+  gap: 7px;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.subscription-contact-form textarea {
+  resize: vertical;
+}
+
+.subscription-save-button {
+  justify-self: start;
+}
+
+.subscription-save-button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.subscription-contact-history {
+  display: grid;
+  gap: 12px;
+  padding-top: 18px;
+}
+
+.subscription-contact-history > p {
+  margin: 0;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.subscription-contact-list {
+  display: grid;
+  gap: 10px;
+}
+
+.subscription-contact-list article {
+  display: grid;
+  gap: 6px;
+  padding: 13px;
+  border: 1px solid #e5eaf0;
+  border-radius: 9px;
+}
+
+.subscription-contact-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.subscription-contact-meta strong {
+  color: #0072bc;
+}
+
+.subscription-contact-meta span,
+.subscription-contact-list small {
+  color: #718096;
+  font-size: 12px;
+}
+
+.subscription-contact-list p {
+  margin: 0;
+  color: #334155;
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 760px) {
+  .subscription-filters {
+    grid-template-columns: 1fr;
+  }
+
+  .subscription-expiring-item {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .subscription-expiring-action {
+    align-items: flex-start;
+  }
+
+  .subscription-pagination {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .subscription-modal {
+    padding: 18px;
+  }
+}

@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/backend/">
+    <Project Path="backend/VNPT.Api/VNPT.Api.csproj" />
+    <Project Path="backend/VNPT.Application/VNPT.Application.csproj" />
+    <Project Path="backend/VNPT.Domain/VNPT.Domain.csproj" />
+    <Project Path="backend/VNPT.Infrastructure/VNPT.Infrastructure.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,407 @@
+﻿import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useAuth } from '../../contexts/AuthContext'
+import {
+  closeStaffConversation,
+  createStaffHubConnection,
+  getStaffConversations,
+  getStaffMessages,
+  sendStaffMessage,
+  type ChatMessage,
+  type StaffConversation,
+} from '../../services/chatService'
+import type { HubConnection } from '@microsoft/signalr'
+import './AdminLiveChatPage.css'
+
+type FilterStatus = 'All' | 'Waiting' | 'Active' | 'Closed'
+
+function formatDate(value?: string | null) {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  return date.toLocaleString('vi-VN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    day: '2-digit',
+    month: '2-digit',
+  })
+}
+
+function statusLabel(status: string) {
+  if (status === 'Waiting') return 'Đang chờ'
+  if (status === 'Active') return 'Đang xử lý'
+  if (status === 'Closed') return 'Đã kết thúc'
+  return status
+}
+
+function AdminLiveChatPage() {
+  const { token, staff } = useAuth()
+  const [filter, setFilter] = useState<FilterStatus>('All')
+  const [keyword, setKeyword] = useState('')
+  const [items, setItems] = useState<StaffConversation[]>([])
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [draft, setDraft] = useState('')
+  const [loadingList, setLoadingList] = useState(true)
+  const [loadingMessages, setLoadingMessages] = useState(false)
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState('')
+  const [statistics, setStatistics] = useState({ waitingCount: 0, activeCount: 0 })
+  const connectionRef = useRef<HubConnection | null>(null)
+  const selectedIdRef = useRef<string | null>(null)
+  const messageEndRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    selectedIdRef.current = selectedId
+  }, [selectedId])
+
+  const loadConversations = useCallback(async () => {
+    if (!token) return
+    try {
+      setLoadingList(true)
+      const response = await getStaffConversations(token, {
+        status: filter === 'All' ? undefined : filter,
+        keyword: keyword.trim() || undefined,
+        page: 1,
+        pageSize: 100,
+      })
+      setItems(response.items ?? [])
+      setStatistics(response.statistics ?? { waitingCount: 0, activeCount: 0 })
+      setError('')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không tải được danh sách hội thoại.')
+    } finally {
+      setLoadingList(false)
+    }
+  }, [token, filter, keyword])
+
+  const loadMessages = useCallback(async (conversationId: string) => {
+    if (!token) return
+    try {
+      setLoadingMessages(true)
+      const response = await getStaffMessages(token, conversationId)
+      setMessages(response.messages ?? [])
+      setError('')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không tải được lịch sử trò chuyện.')
+    } finally {
+      setLoadingMessages(false)
+    }
+  }, [token])
+
+  useEffect(() => {
+    void loadConversations()
+  }, [loadConversations])
+
+  useEffect(() => {
+    if (!token) return
+
+    let cancelled = false
+    let connection: HubConnection | null = null
+
+    const start = async () => {
+      try {
+        connection = createStaffHubConnection(token)
+        connectionRef.current = connection
+
+        connection.on('ConversationUpdated', () => {
+          void loadConversations()
+        })
+
+        connection.on('MessageReceived', (message: ChatMessage) => {
+          void loadConversations()
+          if (message.conversationId === selectedIdRef.current) {
+            setMessages((current) => {
+              if (current.some((item) => item.chatMessageId === message.chatMessageId)) {
+                return current
+              }
+              return [...current, message].sort(
+                (a, b) => new Date(a.sentAt).getTime() - new Date(b.sentAt).getTime(),
+              )
+            })
+          }
+        })
+
+        connection.on('ConversationClosed', (data: { conversationId?: string }) => {
+          if (data?.conversationId === selectedIdRef.current) {
+            setError('Hội thoại này đã được kết thúc.')
+          }
+          void loadConversations()
+        })
+
+        await connection.start()
+        if (cancelled) {
+          await connection.stop()
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : 'Không kết nối được máy chủ Live Chat.')
+        }
+      }
+    }
+
+    void start()
+
+    return () => {
+      cancelled = true
+      if (connection) {
+        connection.off('ConversationUpdated')
+        connection.off('MessageReceived')
+        connection.off('ConversationClosed')
+        void connection.stop()
+      }
+      if (connectionRef.current === connection) {
+        connectionRef.current = null
+      }
+    }
+  }, [token, loadConversations])
+
+  useEffect(() => {
+    messageEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [messages])
+
+  async function handleSelectConversation(conversation: StaffConversation) {
+    setSelectedId(conversation.conversationId)
+    selectedIdRef.current = conversation.conversationId
+    setMessages([])
+    setError('')
+
+    try {
+      const connection = connectionRef.current
+      if (connection?.state === 'Connected') {
+        await connection.invoke('JoinConversation', conversation.conversationId)
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không tham gia được hội thoại thời gian thực.')
+    }
+
+    await loadMessages(conversation.conversationId)
+  }
+
+  async function handleSend(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const content = draft.trim()
+    if (!token || !selectedId || !content || sending) return
+
+    const selected = items.find((item) => item.conversationId === selectedId)
+    if (selected?.status === 'Closed') {
+      setError('Hội thoại đã kết thúc, không thể gửi thêm tin nhắn.')
+      return
+    }
+
+    try {
+      setSending(true)
+      setError('')
+      const message = await sendStaffMessage(token, selectedId, content)
+      setMessages((current) => {
+        if (current.some((item) => item.chatMessageId === message.chatMessageId)) {
+          return current
+        }
+        return [...current, message].sort(
+          (a, b) => new Date(a.sentAt).getTime() - new Date(b.sentAt).getTime(),
+        )
+      })
+      setDraft('')
+      await loadConversations()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gửi tin nhắn thất bại.')
+    } finally {
+      setSending(false)
+    }
+  }
+
+  async function handleCloseConversation() {
+    if (!token || !selectedId) return
+    if (!window.confirm('Bạn có chắc muốn kết thúc hội thoại này?')) return
+
+    try {
+      await closeStaffConversation(token, selectedId)
+      await loadConversations()
+      setError('Đã kết thúc hội thoại.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể kết thúc hội thoại.')
+    }
+  }
+
+  const selectedConversation = items.find(
+    (item) => item.conversationId === selectedId,
+  )
+
+  return (
+    <section className="live-chat-page">
+      <div className="live-chat-heading">
+        <div>
+          <span className="live-chat-eyebrow">CHĂM SÓC KHÁCH HÀNG</span>
+          <h1>Quản lý Live Chat</h1>
+          <p>Tiếp nhận và trao đổi trực tiếp với khách hàng trên website.</p>
+        </div>
+        <button type="button" className="live-chat-refresh" onClick={() => void loadConversations()}>
+          ↻ Làm mới
+        </button>
+      </div>
+
+      <div className="live-chat-stats">
+        <div className="live-chat-stat">
+          <span>Đang chờ</span>
+          <strong>{statistics.waitingCount}</strong>
+        </div>
+        <div className="live-chat-stat">
+          <span>Đang xử lý</span>
+          <strong>{statistics.activeCount}</strong>
+        </div>
+        <div className="live-chat-stat">
+          <span>Tổng hội thoại đang hiển thị</span>
+          <strong>{items.length}</strong>
+        </div>
+      </div>
+
+      {error && <div className="live-chat-alert">{error}</div>}
+
+      <div className="live-chat-workspace">
+        <aside className="live-chat-list-panel">
+          <div className="live-chat-list-header">
+            <h2>Hội thoại khách hàng</h2>
+            <input
+              type="search"
+              value={keyword}
+              onChange={(event) => setKeyword(event.target.value)}
+              placeholder="Tìm theo mã hội thoại..."
+              aria-label="Tìm hội thoại"
+            />
+            <div className="live-chat-filters">
+              {(['All', 'Waiting', 'Active', 'Closed'] as FilterStatus[]).map((status) => (
+                <button
+                  key={status}
+                  type="button"
+                  className={filter === status ? 'active' : ''}
+                  onClick={() => setFilter(status)}
+                >
+                  {status === 'All' ? 'Tất cả' : statusLabel(status)}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="live-chat-conversation-list">
+            {loadingList ? (
+              <div className="live-chat-empty">Đang tải hội thoại...</div>
+            ) : items.length === 0 ? (
+              <div className="live-chat-empty">Chưa có hội thoại phù hợp.</div>
+            ) : (
+              items.map((conversation) => (
+                <button
+                  type="button"
+                  key={conversation.conversationId}
+                  className={`live-chat-conversation${selectedId === conversation.conversationId ? ' selected' : ''}`}
+                  onClick={() => void handleSelectConversation(conversation)}
+                >
+                  <span className="live-chat-customer-avatar">KH</span>
+                  <span className="live-chat-conversation-body">
+                    <span className="live-chat-conversation-top">
+                      <strong>Khách hàng</strong>
+                      <time>{formatDate(conversation.lastMessageAt)}</time>
+                    </span>
+                    <span className="live-chat-preview">
+                      {conversation.lastMessage || 'Chưa có tin nhắn'}
+                    </span>
+                    <span className="live-chat-conversation-bottom">
+                      <small>{conversation.conversationId.slice(0, 8).toUpperCase()}</small>
+                      <span className={`live-chat-status status-${conversation.status.toLowerCase()}`}>
+                        {statusLabel(conversation.status)}
+                      </span>
+                    </span>
+                    {conversation.assignedStaffName && (
+                      <small className="live-chat-assignee">
+                        Phụ trách: {conversation.assignedStaffName}
+                      </small>
+                    )}
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
+        </aside>
+
+        <section className="live-chat-thread">
+          {selectedConversation ? (
+            <>
+              <header className="live-chat-thread-header">
+                <div>
+                  <strong>Khách hàng</strong>
+                  <small>
+                    Mã: {selectedConversation.conversationId}
+                    {' · '}
+                    {statusLabel(selectedConversation.status)}
+                  </small>
+                  <small>
+                    Nhân viên phụ trách: {selectedConversation.assignedStaffName || 'Chưa phân công'}
+                  </small>
+                </div>
+                {selectedConversation.status !== 'Closed' && (
+                  <button
+                    type="button"
+                    className="live-chat-close-button"
+                    onClick={() => void handleCloseConversation()}
+                  >
+                    Kết thúc chat
+                  </button>
+                )}
+              </header>
+
+              <div className="live-chat-messages">
+                {loadingMessages ? (
+                  <div className="live-chat-empty">Đang tải tin nhắn...</div>
+                ) : messages.length === 0 ? (
+                  <div className="live-chat-empty">Chưa có tin nhắn trong hội thoại này.</div>
+                ) : (
+                  messages.map((message) => {
+                    const isStaff = message.senderType === 'Staff'
+                    return (
+                      <div
+                        key={message.chatMessageId}
+                        className={`live-chat-message-row${isStaff ? ' from-staff' : ' from-visitor'}`}
+                      >
+                        <div className="live-chat-message">
+                          <span className="live-chat-message-sender">
+                            {isStaff ? (message.senderName || staff?.fullName || 'Nhân viên') : 'Khách hàng'}
+                          </span>
+                          <p>{message.content}</p>
+                          <time>{formatDate(message.sentAt)}</time>
+                        </div>
+                      </div>
+                    )
+                  })
+                )}
+                <div ref={messageEndRef} />
+              </div>
+
+              {selectedConversation.status === 'Closed' ? (
+                <div className="live-chat-closed-note">Hội thoại đã kết thúc.</div>
+              ) : (
+                <form className="live-chat-reply" onSubmit={handleSend}>
+                  <textarea
+                    value={draft}
+                    onChange={(event) => setDraft(event.target.value)}
+                    placeholder="Nhập nội dung trả lời khách hàng..."
+                    rows={2}
+                    maxLength={4000}
+                  />
+                  <button type="submit" disabled={!draft.trim() || sending}>
+                    {sending ? 'Đang gửi...' : 'Gửi tin nhắn'}
+                  </button>
+                </form>
+              )}
+            </>
+          ) : (
+            <div className="live-chat-thread-placeholder">
+              <span>☏</span>
+              <strong>Chọn một hội thoại</strong>
+              <p>Chọn khách hàng ở danh sách bên trái để xem và trả lời tin nhắn.</p>
+            </div>
+          )}
+        </section>
+      </div>
+    </section>
+  )
+}
+
+export default AdminLiveChatPage

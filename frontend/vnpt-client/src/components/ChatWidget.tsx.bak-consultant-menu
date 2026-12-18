@@ -1,0 +1,240 @@
+﻿import { useEffect, useRef, useState } from 'react'
+import type { FormEvent } from 'react'
+import './ChatWidget.css'
+
+type ChatMessage = {
+  id: number
+  sender: 'bot' | 'user'
+  text: string
+}
+
+const QUICK_QUESTIONS = [
+  'Tư vấn dịch vụ Internet',
+  'Tìm hiểu gói cước',
+  'Đăng ký dịch vụ',
+  'Báo hỏng Internet',
+  'Gặp nhân viên tư vấn',
+]
+
+const ZALO_URL = 'https://zalo.me/'
+
+function getBotReply(message: string): string {
+  const value = message.toLowerCase()
+
+  if (value.includes('internet') || value.includes('wifi') || value.includes('mạng')) {
+    return 'VNPT cung cấp các dịch vụ Internet cáp quang tốc độ cao dành cho hộ gia đình và doanh nghiệp. Bạn có thể xem các gói dịch vụ tại mục Dịch vụ trên website hoặc gọi tổng đài 1800 1166 để được tư vấn chi tiết.'
+  }
+
+  if (value.includes('gói cước') || value.includes('giá') || value.includes('cước')) {
+    return 'Bạn vui lòng truy cập mục Dịch vụ để xem danh sách gói cước và thông tin chi tiết. Nếu cần tư vấn gói phù hợp với nhu cầu sử dụng, hãy gọi tổng đài 1800 1166.'
+  }
+
+  if (value.includes('đăng ký')) {
+    return 'Bạn có thể đăng ký trực tuyến bằng cách chọn mục Đăng ký dịch vụ trên website, chọn dịch vụ phù hợp và điền thông tin liên hệ. Nhân viên VNPT sẽ tiếp nhận yêu cầu của bạn.'
+  }
+
+  if (
+    value.includes('hỏng') ||
+    value.includes('lỗi') ||
+    value.includes('mất mạng') ||
+    value.includes('sự cố')
+  ) {
+    return 'Rất tiếc vì sự cố bạn đang gặp phải. Để được hỗ trợ kỹ thuật, bạn vui lòng liên hệ tổng đài 1800 1166. Nhân viên sẽ tiếp nhận và hướng dẫn kiểm tra dịch vụ.'
+  }
+
+  if (value.includes('nhân viên') || value.includes('tư vấn trực tiếp')) {
+    return 'Để được gặp nhân viên tư vấn, bạn vui lòng gọi tổng đài 1800 1166. Chức năng chuyển hội thoại trực tiếp đến nhân viên trên website đang được hoàn thiện.'
+  }
+
+  if (value.includes('xin chào') || value.includes('chào')) {
+    return 'Xin chào! VNPT rất vui được hỗ trợ bạn. Bạn đang quan tâm đến dịch vụ Internet, truyền hình hay cần hỗ trợ kỹ thuật ạ?'
+  }
+
+  return 'Cảm ơn bạn đã gửi câu hỏi. Mình chưa có thông tin chính xác để trả lời nội dung này. Bạn vui lòng gọi tổng đài 1800 1166 để được nhân viên VNPT hỗ trợ nhé!'
+}
+
+export default function ChatWidget() {
+  const [isOpen, setIsOpen] = useState(false)
+  const [input, setInput] = useState('')
+  const [messages, setMessages] = useState<ChatMessage[]>([
+    {
+      id: 1,
+      sender: 'bot',
+      text: 'Xin chào! Tôi là trợ lý tư vấn VNPT. Tôi có thể giúp gì cho bạn hôm nay?',
+    },
+  ])
+
+  const messageEndRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    messageEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [messages, isOpen])
+
+  function sendMessage(text: string) {
+    const content = text.trim()
+    if (!content) return
+
+    const userMessage: ChatMessage = {
+      id: Date.now(),
+      sender: 'user',
+      text: content,
+    }
+
+    const botMessage: ChatMessage = {
+      id: Date.now() + 1,
+      sender: 'bot',
+      text: getBotReply(content),
+    }
+
+    setMessages((current) => [...current, userMessage, botMessage])
+    setInput('')
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    sendMessage(input)
+  }
+
+  function handleReset() {
+    setMessages([
+      {
+        id: Date.now(),
+        sender: 'bot',
+        text: 'Xin chào! Tôi là trợ lý tư vấn VNPT. Tôi có thể giúp gì cho bạn hôm nay?',
+      },
+    ])
+  }
+
+  return (
+    <div className="vnpt-chat-widget">
+      {isOpen && (
+        <section
+          className="vnpt-chat-panel"
+          aria-label="Hộp chat hỗ trợ VNPT"
+        >
+          <header className="vnpt-chat-header">
+            <div className="vnpt-chat-brand">
+              <div className="vnpt-chat-avatar">VN</div>
+              <div>
+                <strong>Trợ lý VNPT</strong>
+                <span>
+                  <i className="vnpt-chat-online-dot" />
+                  Tư vấn tự động
+                </span>
+              </div>
+            </div>
+
+            <div className="vnpt-chat-header-actions">
+              <button
+                type="button"
+                title="Làm mới hội thoại"
+                aria-label="Làm mới hội thoại"
+                onClick={handleReset}
+              >
+                ↻
+              </button>
+              <button
+                type="button"
+                title="Đóng hộp chat"
+                aria-label="Đóng hộp chat"
+                onClick={() => setIsOpen(false)}
+              >
+                ×
+              </button>
+            </div>
+          </header>
+
+          <div className="vnpt-chat-welcome">
+            <strong>Xin chào quý khách!</strong>
+            <p>
+              VNPT luôn sẵn sàng đồng hành và hỗ trợ bạn.
+              Hãy chọn nội dung cần tư vấn bên dưới.
+            </p>
+          </div>
+
+          <div className="vnpt-chat-messages">
+            {messages.map((message) => (
+              <div
+                key={message.id}
+                className={`vnpt-chat-message ${message.sender}`}
+              >
+                {message.sender === 'bot' && (
+                  <span className="vnpt-message-avatar">VN</span>
+                )}
+                <div className="vnpt-message-content">
+                  {message.text}
+                </div>
+              </div>
+            ))}
+            <div ref={messageEndRef} />
+          </div>
+
+          {messages.length === 1 && (
+            <div className="vnpt-chat-quick">
+              <span className="vnpt-chat-quick-title">
+                CÂU HỎI THƯỜNG GẶP
+              </span>
+              {QUICK_QUESTIONS.map((question) => (
+                <button
+                  type="button"
+                  key={question}
+                  onClick={() => sendMessage(question)}
+                >
+                  {question}
+                  <span>›</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          <form className="vnpt-chat-input-area" onSubmit={handleSubmit}>
+            <input
+              value={input}
+              onChange={(event) => setInput(event.target.value)}
+              placeholder="Nhập nội dung cần hỗ trợ..."
+              aria-label="Nội dung tin nhắn"
+              maxLength={1000}
+            />
+            <button
+              type="submit"
+              disabled={!input.trim()}
+              aria-label="Gửi tin nhắn"
+            >
+              ➤
+            </button>
+          </form>
+
+          <div className="vnpt-chat-footer">
+            Nội dung tư vấn tự động · VNPT
+          </div>
+        </section>
+      )}
+
+      <div className="vnpt-chat-floating-actions">
+        <a
+          className="vnpt-zalo-button"
+          href={ZALO_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Mở Zalo"
+          title="Liên hệ qua Zalo"
+        >
+          <span className="vnpt-zalo-symbol">Z</span>
+          <span>Zalo</span>
+        </a>
+
+        <button
+          type="button"
+          className={`vnpt-chat-toggle ${isOpen ? 'active' : ''}`}
+          onClick={() => setIsOpen((value) => !value)}
+          aria-label={isOpen ? 'Đóng hộp chat' : 'Mở hộp chat hỗ trợ'}
+          aria-expanded={isOpen}
+        >
+          {isOpen ? '×' : '▤'}
+          {!isOpen && <span className="vnpt-chat-toggle-dot" />}
+        </button>
+      </div>
+    </div>
+  )
+}
+

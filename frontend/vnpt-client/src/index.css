@@ -1,0 +1,77 @@
+
+@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800;900&display=swap');
+
+:root {
+  font-family: 'Be Vietnam Pro', 'Segoe UI', Arial, sans-serif;
+  color: #263b53;
+  background: #f7faff;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+
+  --vnpt-blue: #0072bc;
+  --vnpt-blue-dark: #00549a;
+  --vnpt-navy: #103b67;
+  --vnpt-light: #eaf5ff;
+  --text-main: #263b53;
+  --text-muted: #71849a;
+  --border-color: #e6edf5;
+  --shadow-soft: 0 10px 35px rgba(20, 75, 125, 0.07);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 25px;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  background: #f7faff;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+a {
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+img {
+  max-width: 100%;
+}
+
+::selection {
+  color: #ffffff;
+  background: #0072bc;
+}
+
+:focus-visible {
+  outline: 3px solid rgba(0, 114, 188, 0.25);
+  outline-offset: 3px;
+}
+
+#root {
+  width: 100%;
+  min-height: 100vh;
+  margin: 0;
+}

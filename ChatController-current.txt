@@ -1,0 +1,983 @@
+﻿using System.ComponentModel.DataAnnotations;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.EntityFrameworkCore;
+using VNPT.Api.Hubs;
+using VNPT.Api.Models.Chats;
+using VNPT.Api.Services;
+using VNPT.Domain.Entities.Chats;
+using VNPT.Domain.Entities.Identity;
+using VNPT.Infrastructure.Data;
+
+namespace VNPT.Api.Controllers;
+
+[ApiController]
+[Route("api/chat")]
+public sealed class ChatController : ControllerBase
+{
+    private const int MaxMessageLength = 4000;
+
+    private readonly ApplicationDbContext _context;
+    private readonly IHubContext<ChatHub> _hub;
+    private readonly IChatAiService _chatAiService;
+
+    public ChatController(
+        ApplicationDbContext context,
+        IHubContext<ChatHub> hub,
+        IChatAiService chatAiService)
+    {
+        _context = context;
+        _hub = hub;
+        _chatAiService = chatAiService;
+    }
+
+    // Khách tạo hội thoại mới.
+    // POST: api/chat/conversations
+    [AllowAnonymous]
+    [HttpPost("conversations")]
+    public async Task<IActionResult> CreateConversation()
+    {
+        var visitorToken = Convert.ToBase64String(
+                RandomNumberGenerator.GetBytes(32))
+            .TrimEnd('=')
+            .Replace('+', '-')
+            .Replace('/', '_');
+
+        var now = DateTime.UtcNow;
+
+        var conversation = new ChatConversation
+        {
+            ConversationId = Guid.NewGuid(),
+            VisitorTokenHash = ChatHub.HashVisitorToken(visitorToken),
+            Status = "Bot",
+            CreatedAt = now,
+            LastMessageAt = now
+        };
+
+        _context.ChatConversations.Add(conversation);
+
+        await _context.SaveChangesAsync();
+
+        return Ok(new
+        {
+            success = true,
+            conversationId = conversation.ConversationId,
+            visitorToken,
+            status = conversation.Status,
+            createdAt = conversation.CreatedAt
+        });
+    }
+
+    // Khách tải lịch sử tin nhắn.
+    // GET: api/chat/conversations/{id}/messages
+    // Header: X-Chat-Token
+    [AllowAnonymous]
+    [HttpGet("conversations/{id:guid}/messages")]
+    public async Task<IActionResult> GetVisitorMessages(Guid id)
+    {
+        var conversation = await GetVisitorConversationAsync(id);
+
+        if (conversation == null)
+        {
+            return Unauthorized(new
+            {
+                success = false,
+                message = "Phiên trò chuyện không hợp lệ hoặc đã kết thúc."
+            });
+        }
+
+        var messages = await _context.ChatMessages
+            .AsNoTracking()
+            .Where(x => x.ConversationId == id)
+            .OrderBy(x => x.SentAt)
+            .Select(x => new
+            {
+                x.ChatMessageId,
+                x.SenderType,
+                x.Content,
+                x.SentAt
+            })
+            .ToListAsync();
+
+        return Ok(new
+        {
+            success = true,
+            conversationId = id,
+            status = conversation.Status,
+            messages
+        });
+    }
+
+    // Khách gửi tin nhắn.
+    // POST: api/chat/conversations/{id}/messages
+    // Header: X-Chat-Token
+    [AllowAnonymous]
+    [HttpPost("conversations/{id:guid}/messages")]
+    public async Task<IActionResult> SendVisitorMessage(
+    Guid id,
+    [FromBody] SendChatMessageRequest request)
+    {
+        var conversation = await GetVisitorConversationAsync(id);
+
+        if (conversation == null)
+        {
+            return Unauthorized(new
+            {
+                success = false,
+                message = "Phiên trò chuyện không hợp lệ hoặc đã kết thúc."
+            });
+        }
+
+        var content = request.Content?.Trim();
+
+        if (string.IsNullOrWhiteSpace(content))
+        {
+            return BadRequest(new
+            {
+                success = false,
+                message = "Vui lòng nhập nội dung tin nhắn."
+            });
+        }
+
+        if (content.Length > MaxMessageLength)
+        {
+            return BadRequest(new
+            {
+                success = false,
+                message = $"Tin nhắn không được vượt quá {MaxMessageLength} ký tự."
+            });
+        }
+
+        var now = DateTime.UtcNow;
+
+        var message = new ChatMessage
+        {
+            ConversationId = id,
+            SenderType = "Visitor",
+            Content = content,
+            SentAt = now,
+            IsRead = false
+        };
+
+        _context.ChatMessages.Add(message);
+
+        conversation.LastMessageAt = now;
+
+        await _context.SaveChangesAsync();
+
+        var messageData = new
+        {
+            chatMessageId = message.ChatMessageId,
+            conversationId = id,
+            senderType = message.SenderType,
+            senderName = "Khách hàng",
+            content = message.Content,
+            sentAt = message.SentAt
+        };
+
+        // Gửi tin nhắn khách đến giao diện khách và nhân viên.
+        await _hub.Clients
+            .Group(ChatHub.GetConversationGroup(id))
+            .SendAsync("MessageReceived", messageData);
+
+        await _hub.Clients
+            .Group("chat:staff")
+            .SendAsync("ConversationUpdated", new
+            {
+                conversationId = id,
+                lastMessage = content,
+                lastMessageAt = now,
+                status = conversation.Status
+            });
+
+        // Chỉ AI trả lời khi hội thoại vẫn ở trạng thái Bot.
+        if (conversation.Status == "Bot")
+        {
+            // Gọi AI. Dịch vụ AI tự xử lý lỗi và trả về kết quả chuyển nhân viên
+            // nếu API không khả dụng hoặc không đủ dữ liệu.
+            var aiResult = await _chatAiService.GetReplyAsync(id);
+
+            // Kiểm tra lại trạng thái để tránh AI trả lời sau khi nhân viên
+            // đã tiếp nhận hoặc hội thoại đã đóng.
+            await _context.Entry(conversation).ReloadAsync();
+
+            if (conversation.Status == "Bot")
+            {
+                var aiReply = string.IsNullOrWhiteSpace(aiResult.Reply)
+                    ? "Mình chưa có đủ thông tin để hỗ trợ. Mình sẽ chuyển bạn đến nhân viên VNPT nhé."
+                    : aiResult.Reply.Trim();
+
+                if (aiReply.Length > MaxMessageLength)
+                    aiReply = aiReply[..MaxMessageLength];
+
+                var aiMessageTime = DateTime.UtcNow;
+
+                var aiMessage = new ChatMessage
+                {
+                    ConversationId = id,
+                    SenderType = "Bot",
+                    Content = aiReply,
+                    SentAt = aiMessageTime,
+                    IsRead = false
+                };
+
+                _context.ChatMessages.Add(aiMessage);
+
+                // AI trả lời được: giữ Bot.
+                // AI cần nhân viên: chuyển Waiting.
+                conversation.Status = aiResult.ShouldHandoff
+                    ? "Waiting"
+                    : "Bot";
+
+                conversation.LastMessageAt = aiMessageTime;
+
+                await _context.SaveChangesAsync();
+
+                var aiMessageData = new
+                {
+                    chatMessageId = aiMessage.ChatMessageId,
+                    conversationId = id,
+                    senderType = "Bot",
+                    senderName = "Trợ lý VNPT",
+                    content = aiMessage.Content,
+                    sentAt = aiMessage.SentAt
+                };
+
+                // Gửi phản hồi AI đến khách.
+                await _hub.Clients
+                    .Group(ChatHub.GetConversationGroup(id))
+                    .SendAsync("MessageReceived", aiMessageData);
+
+                // Cập nhật danh sách hội thoại nhân viên.
+                await _hub.Clients
+                    .Group("chat:staff")
+                    .SendAsync("ConversationUpdated", new
+                    {
+                        conversationId = id,
+                        lastMessage = aiMessage.Content,
+                        lastMessageAt = aiMessageTime,
+                        status = conversation.Status
+                    });
+            }
+        }
+
+        return Ok(new
+        {
+            success = true,
+            message = messageData
+        });
+    }
+
+    // Nhân viên xem danh sách hội thoại.
+    // Khach tao/cap nhat ho so tu van.
+    // POST: api/chat/conversations/{id}/lead
+    // Header: X-Chat-Token
+    [AllowAnonymous]
+    [HttpPost("conversations/{id:guid}/lead")]
+    public async Task<IActionResult> SaveVisitorLead(
+        Guid id,
+        [FromBody] SaveChatLeadRequest request)
+    {
+        var conversation = await GetVisitorConversationAsync(id);
+
+        if (conversation == null)
+        {
+            return Unauthorized(new
+            {
+                success = false,
+                message = "Phien tro chuyen khong hop le hoac da ket thuc."
+            });
+        }
+
+        var allowedContactMethods = new[]
+        {
+            "Phone", "Zalo", "Messenger", "LiveChat", "Email"
+        };
+
+        if (!string.IsNullOrWhiteSpace(request.ContactMethod) &&
+            !allowedContactMethods.Contains(
+                request.ContactMethod,
+                StringComparer.OrdinalIgnoreCase))
+        {
+            return BadRequest(new
+            {
+                success = false,
+                message = "Phuong thuc lien he khong hop le."
+            });
+        }
+
+        var serviceId = request.ServiceId;
+        string? serviceName = null;
+
+        int? packageId = request.SelectedPackageId;
+        string? packageName = null;
+        decimal? packagePrice = null;
+
+        // Neu khach chon goi cuoc, backend tu xac minh
+        // va lay ten/gia tu database.
+        if (packageId.HasValue)
+        {
+            var package = await _context
+                .Set<VNPT.Domain.Entities.Services.ServicePackage>()
+                .Include(x => x.Service)
+                .FirstOrDefaultAsync(x =>
+                    x.ServicePackageId == packageId.Value &&
+                    x.IsActive &&
+                    x.Service.IsActive);
+
+            if (package == null)
+            {
+                return BadRequest(new
+                {
+                    success = false,
+                    message = "Goi cuoc khong ton tai hoac da ngung kinh doanh."
+                });
+            }
+
+            if (serviceId.HasValue &&
+                serviceId.Value != package.ServiceId)
+            {
+                return BadRequest(new
+                {
+                    success = false,
+                    message = "Goi cuoc khong thuoc dich vu da chon."
+                });
+            }
+
+            serviceId = package.ServiceId;
+            serviceName = package.Service.ServiceName;
+            packageName = package.PackageName;
+            packagePrice = package.Price;
+        }
+        else if (serviceId.HasValue)
+        {
+            var service = await _context
+                .Set<VNPT.Domain.Entities.Services.Service>()
+                .FirstOrDefaultAsync(x =>
+                    x.ServiceId == serviceId.Value &&
+                    x.IsActive);
+
+            if (service == null)
+            {
+                return BadRequest(new
+                {
+                    success = false,
+                    message = "Dich vu khong ton tai hoac da ngung kinh doanh."
+                });
+            }
+
+            serviceName = service.ServiceName;
+        }
+
+        var lead = await _context.ChatLeads
+            .FirstOrDefaultAsync(x => x.ConversationId == id);
+
+        var now = DateTime.UtcNow;
+
+        if (lead == null)
+        {
+            lead = new ChatLead
+            {
+                ConversationId = id,
+                LeadStatus = "New",
+                Source = "Chatbot",
+                CreatedAt = now
+            };
+
+            _context.ChatLeads.Add(lead);
+        }
+
+        // Cap nhat thong tin khach cung cap.
+        // Khong de request tu trinh duyet sua LeadStatus.
+        if (request.FullName != null)
+            lead.FullName = request.FullName.Trim();
+
+        if (request.PhoneNumber != null)
+            lead.PhoneNumber = request.PhoneNumber.Trim();
+
+        if (serviceId.HasValue)
+        {
+            lead.ServiceId = serviceId;
+            lead.ServiceNameSnapshot = serviceName;
+        }
+
+        if (packageId.HasValue)
+        {
+            lead.SelectedPackageId = packageId;
+            lead.SelectedPackageNameSnapshot = packageName;
+            lead.SelectedPackagePriceSnapshot = packagePrice;
+        }
+
+        if (request.UsagePurpose != null)
+            lead.UsagePurpose = request.UsagePurpose.Trim();
+
+        if (request.BudgetRange != null)
+            lead.BudgetRange = request.BudgetRange.Trim();
+
+        if (request.InstallationAddress != null)
+            lead.InstallationAddress = request.InstallationAddress.Trim();
+
+        if (request.PreferredInstallationTime != null)
+            lead.PreferredInstallationTime =
+                request.PreferredInstallationTime.Trim();
+
+        if (request.Preferences != null)
+            lead.Preferences = request.Preferences.Trim();
+
+        if (request.CustomerNote != null)
+            lead.CustomerNote = request.CustomerNote.Trim();
+
+        if (request.ContactMethod != null)
+            lead.ContactMethod = request.ContactMethod.Trim();
+
+        if (request.ChatbotSummary != null)
+            lead.ChatbotSummary = request.ChatbotSummary.Trim();
+
+        lead.UpdatedAt = now;
+
+        await _context.SaveChangesAsync();
+
+        return Ok(new
+        {
+            success = true,
+            message = "Da luu thong tin tu van.",
+            data = new
+            {
+                lead.ChatLeadId,
+                lead.ConversationId,
+                lead.FullName,
+                lead.PhoneNumber,
+                lead.ServiceId,
+                lead.ServiceNameSnapshot,
+                lead.SelectedPackageId,
+                lead.SelectedPackageNameSnapshot,
+                lead.SelectedPackagePriceSnapshot,
+                lead.UsagePurpose,
+                lead.BudgetRange,
+                lead.InstallationAddress,
+                lead.PreferredInstallationTime,
+                lead.Preferences,
+                lead.CustomerNote,
+                lead.ContactMethod,
+                lead.LeadStatus,
+                lead.Source,
+                lead.CreatedAt,
+                lead.UpdatedAt
+            }
+        });
+    }
+    // GET: api/chat/staff/conversations
+    [HttpGet("staff/conversations")]
+    [Authorize(Roles = "ADMIN,MANAGER,EMPLOYEE")]
+    public async Task<IActionResult> GetStaffConversations(
+        [FromQuery] string? status,
+        [FromQuery] string? keyword,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20)
+    {
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize, 5, 100);
+
+        var query = _context.ChatConversations
+            .AsNoTracking()
+            .AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            var normalizedStatus = status.Trim();
+
+            if (normalizedStatus is not ("Bot" or "Waiting" or "Active" or "Closed"))
+            {
+                return BadRequest(new
+                {
+                    success = false,
+                    message = "Trạng thái hội thoại không hợp lệ."
+                });
+            }
+
+            query = query.Where(x => x.Status == normalizedStatus);
+        }
+
+        if (!string.IsNullOrWhiteSpace(keyword))
+        {
+            var term = keyword.Trim();
+
+            query = query.Where(x =>
+                x.ConversationId.ToString().Contains(term));
+        }
+
+        var totalCount = await query.CountAsync();
+
+        var items = await query
+            .OrderByDescending(x => x.LastMessageAt)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(x => new
+            {
+                x.ConversationId,
+                x.Status,
+                x.CreatedAt,
+                x.LastMessageAt,
+                x.ClosedAt,
+                x.AssignedStaffAccountId,
+
+                AssignedStaffName = _context.StaffAccounts
+                    .Where(s =>
+                        s.StaffAccountId == x.AssignedStaffAccountId)
+                    .Select(s => s.FullName)
+                    .FirstOrDefault(),
+
+                LastMessage = _context.ChatMessages
+                    .Where(m => m.ConversationId == x.ConversationId)
+                    .OrderByDescending(m => m.SentAt)
+                    .Select(m => m.Content)
+                    .FirstOrDefault(),
+
+                LastSenderType = _context.ChatMessages
+                    .Where(m => m.ConversationId == x.ConversationId)
+                    .OrderByDescending(m => m.SentAt)
+                    .Select(m => m.SenderType)
+                    .FirstOrDefault()
+            })
+            .ToListAsync();
+
+        var waitingCount = await _context.ChatConversations
+            .CountAsync(x => x.Status == "Waiting");
+
+        var activeCount = await _context.ChatConversations
+            .CountAsync(x => x.Status == "Active");
+
+        return Ok(new
+        {
+            success = true,
+            items,
+            totalCount,
+            page,
+            pageSize,
+            totalPages = (int)Math.Ceiling(
+                totalCount / (double)pageSize),
+            statistics = new
+            {
+                waitingCount,
+                activeCount
+            }
+        });
+    }
+
+    // Nhân viên tải lịch sử hội thoại.
+    // Khach tao/cap nhat ho so tu van.
+    // POST: api/chat/conversations/{id}/lead
+    // Header: X-Chat-Token
+    [HttpGet("staff/conversations/{id:guid}/messages")]
+    [Authorize(Roles = "ADMIN,MANAGER,EMPLOYEE")]
+    public async Task<IActionResult> GetStaffMessages(Guid id)
+    {
+        var exists = await _context.ChatConversations
+            .AnyAsync(x => x.ConversationId == id);
+
+        if (!exists)
+        {
+            return NotFound(new
+            {
+                success = false,
+                message = "Không tìm thấy hội thoại."
+            });
+        }
+
+        var messages = await _context.ChatMessages
+            .AsNoTracking()
+            .Where(x => x.ConversationId == id)
+            .OrderBy(x => x.SentAt)
+            .Select(x => new
+            {
+                x.ChatMessageId,
+                x.SenderType,
+                x.Content,
+                x.SentAt,
+                x.StaffAccountId,
+
+                SenderName = x.StaffAccountId.HasValue
+    ? _context.StaffAccounts
+        .Where(s =>
+            s.StaffAccountId == x.StaffAccountId.Value)
+        .Select(s => s.FullName)
+        .FirstOrDefault()
+    : x.SenderType == "Visitor"
+        ? "Khách hàng"
+        : x.SenderType == "Bot"
+            ? "Trợ lý VNPT"
+            : "Hệ thống"
+            })
+            .ToListAsync();
+
+        return Ok(new
+        {
+            success = true,
+            conversationId = id,
+            messages
+        });
+    }
+
+    // Nhân viên trả lời khách.
+    // POST: api/chat/staff/conversations/{id}/messages
+    [HttpPost("staff/conversations/{id:guid}/messages")]
+    [Authorize(Roles = "ADMIN,MANAGER,EMPLOYEE")]
+    public async Task<IActionResult> SendStaffMessage(
+        Guid id,
+        [FromBody] SendChatMessageRequest request)
+    {
+        var staffIdText = User.FindFirst(
+            ClaimTypes.NameIdentifier)?.Value;
+
+        if (!int.TryParse(staffIdText, out var staffId))
+        {
+            return Unauthorized(new
+            {
+                success = false,
+                message = "Không xác định được tài khoản nhân viên."
+            });
+        }
+
+        var conversation = await _context.ChatConversations
+            .FirstOrDefaultAsync(x => x.ConversationId == id);
+
+        if (conversation == null)
+        {
+            return NotFound(new
+            {
+                success = false,
+                message = "Không tìm thấy hội thoại."
+            });
+        }
+
+        if (conversation.Status == "Closed")
+        {
+            return BadRequest(new
+            {
+                success = false,
+                message = "Hội thoại đã đóng, không thể gửi thêm tin nhắn."
+            });
+        }
+
+        var content = request.Content?.Trim();
+
+        if (string.IsNullOrWhiteSpace(content))
+        {
+            return BadRequest(new
+            {
+                success = false,
+                message = "Vui lòng nhập nội dung tin nhắn."
+            });
+        }
+
+        if (content.Length > MaxMessageLength)
+        {
+            return BadRequest(new
+            {
+                success = false,
+                message = $"Tin nhắn không được vượt quá {MaxMessageLength} ký tự."
+            });
+        }
+
+        var staffName = await _context.StaffAccounts
+            .Where(x => x.StaffAccountId == staffId)
+            .Select(x => x.FullName)
+            .FirstOrDefaultAsync();
+
+        if (string.IsNullOrWhiteSpace(staffName))
+        {
+            return Unauthorized(new
+            {
+                success = false,
+                message = "Tài khoản nhân viên không hợp lệ."
+            });
+        }
+
+        var now = DateTime.UtcNow;
+
+        var message = new ChatMessage
+        {
+            ConversationId = id,
+            SenderType = "Staff",
+            StaffAccountId = staffId,
+            Content = content,
+            SentAt = now,
+            IsRead = false
+        };
+
+        _context.ChatMessages.Add(message);
+
+        conversation.Status = "Active";
+        conversation.LastMessageAt = now;
+        conversation.AssignedStaffAccountId ??= staffId;
+
+        await _context.SaveChangesAsync();
+
+        var messageData = new
+        {
+            chatMessageId = message.ChatMessageId,
+            conversationId = id,
+            senderType = message.SenderType,
+            senderName = staffName,
+            staffAccountId = staffId,
+            content = message.Content,
+            sentAt = message.SentAt
+        };
+
+        await _hub.Clients
+            .Group(ChatHub.GetConversationGroup(id))
+            .SendAsync("MessageReceived", messageData);
+
+        await _hub.Clients
+            .Group("chat:staff")
+            .SendAsync("ConversationUpdated", new
+            {
+                conversationId = id,
+                lastMessage = content,
+                lastMessageAt = now,
+                status = conversation.Status,
+                assignedStaffAccountId = conversation.AssignedStaffAccountId
+            });
+
+        return Ok(new
+        {
+            success = true,
+            message = messageData
+        });
+    }
+
+    // Danh sách nhân viên được phép phụ trách Live Chat.
+    // GET: api/chat/staff/assignable-staff
+    [HttpGet("staff/assignable-staff")]
+    [Authorize(Roles = "ADMIN,MANAGER")]
+    public async Task<IActionResult> GetAssignableStaff()
+    {
+        var staff = await _context.StaffAccounts
+            .AsNoTracking()
+            .Where(x =>
+                x.IsActive &&
+                x.Role.IsActive &&
+                (x.Role.RoleCode == "ADMIN" ||
+                 x.Role.RoleCode == "MANAGER" ||
+                 x.Role.RoleCode == "EMPLOYEE"))
+            .OrderBy(x => x.FullName)
+            .Select(x => new
+            {
+                staffAccountId = x.StaffAccountId,
+                fullName = x.FullName,
+                roleCode = x.Role.RoleCode,
+                roleName = x.Role.RoleName
+            })
+            .ToListAsync();
+
+        return Ok(new
+        {
+            success = true,
+            items = staff
+        });
+    }
+
+    // Phân công, chuyển hoặc bỏ người phụ trách hội thoại.
+    // PUT: api/chat/staff/conversations/{id}/assign
+    [HttpPut("staff/conversations/{id:guid}/assign")]
+    [Authorize(Roles = "ADMIN,MANAGER")]
+    public async Task<IActionResult> AssignConversation(
+        Guid id,
+        [FromBody] AssignChatStaffRequest request)
+    {
+        var conversation = await _context.ChatConversations
+            .FirstOrDefaultAsync(x => x.ConversationId == id);
+
+        if (conversation == null)
+        {
+            return NotFound(new
+            {
+                success = false,
+                message = "Không tìm thấy hội thoại."
+            });
+        }
+
+        if (conversation.Status == "Closed")
+        {
+            return BadRequest(new
+            {
+                success = false,
+                message = "Không thể phân công hội thoại đã kết thúc."
+            });
+        }
+
+        StaffAccount? assignedStaff = null;
+
+        if (request.StaffAccountId.HasValue)
+        {
+            assignedStaff = await _context.StaffAccounts
+                .Include(x => x.Role)
+                .FirstOrDefaultAsync(x =>
+                    x.StaffAccountId == request.StaffAccountId.Value &&
+                    x.IsActive &&
+                    x.Role.IsActive &&
+                    (x.Role.RoleCode == "ADMIN" ||
+                     x.Role.RoleCode == "MANAGER" ||
+                     x.Role.RoleCode == "EMPLOYEE"));
+
+            if (assignedStaff == null)
+            {
+                return BadRequest(new
+                {
+                    success = false,
+                    message = "Nhân viên không hợp lệ, đã bị khóa hoặc không có quyền Live Chat."
+                });
+            }
+        }
+
+        conversation.AssignedStaffAccountId =
+            assignedStaff?.StaffAccountId;
+
+        await _context.SaveChangesAsync();
+
+        var result = new
+        {
+            conversationId = conversation.ConversationId,
+            assignedStaffAccountId = assignedStaff?.StaffAccountId,
+            assignedStaffName = assignedStaff?.FullName,
+            status = conversation.Status
+        };
+
+        await _hub.Clients
+            .Group("chat:staff")
+            .SendAsync("ConversationUpdated", result);
+
+        return Ok(new
+        {
+            success = true,
+            message = assignedStaff == null
+                ? "Đã bỏ phân công hội thoại."
+                : $"Đã phân công cho {assignedStaff.FullName}.",
+            data = result
+        });
+    }
+    // Nhân viên đóng hội thoại.
+    // PUT: api/chat/staff/conversations/{id}/close
+    [HttpPut("staff/conversations/{id:guid}/close")]
+    [Authorize(Roles = "ADMIN,MANAGER,EMPLOYEE")]
+    public async Task<IActionResult> CloseConversation(Guid id)
+    {
+        var conversation = await _context.ChatConversations
+            .FirstOrDefaultAsync(x => x.ConversationId == id);
+
+        if (conversation == null)
+        {
+            return NotFound(new
+            {
+                success = false,
+                message = "Không tìm thấy hội thoại."
+            });
+        }
+
+        if (conversation.Status == "Closed")
+        {
+            return BadRequest(new
+            {
+                success = false,
+                message = "Hội thoại đã được đóng trước đó."
+            });
+        }
+
+        conversation.Status = "Closed";
+        conversation.ClosedAt = DateTime.UtcNow;
+
+        await _context.SaveChangesAsync();
+
+        await _hub.Clients
+            .Group(ChatHub.GetConversationGroup(id))
+            .SendAsync("ConversationClosed", new
+            {
+                conversationId = id,
+                closedAt = conversation.ClosedAt
+            });
+
+        await _hub.Clients
+            .Group("chat:staff")
+            .SendAsync("ConversationUpdated", new
+            {
+                conversationId = id,
+                status = "Closed",
+                lastMessageAt = conversation.LastMessageAt
+            });
+
+        return Ok(new
+        {
+            success = true,
+            message = "Đã đóng hội thoại.",
+            conversationId = id,
+            status = conversation.Status,
+            closedAt = conversation.ClosedAt
+        });
+    }
+
+    private async Task<ChatConversation?> GetVisitorConversationAsync(
+        Guid conversationId)
+    {
+        var visitorToken = Request.Headers[
+            "X-Chat-Token"].ToString();
+
+        if (!ChatHub.IsValidVisitorToken(visitorToken))
+        {
+            return null;
+        }
+
+        var tokenHash = ChatHub.HashVisitorToken(visitorToken);
+
+        return await _context.ChatConversations
+            .FirstOrDefaultAsync(x =>
+                x.ConversationId == conversationId &&
+                x.VisitorTokenHash == tokenHash &&
+                x.Status != "Closed");
+    }
+}
+
+
+
+public sealed class SaveChatLeadRequest
+{
+    [MaxLength(150)]
+    public string? FullName { get; set; }
+
+    [MaxLength(20)]
+    public string? PhoneNumber { get; set; }
+
+    public int? ServiceId { get; set; }
+    public int? SelectedPackageId { get; set; }
+
+    [MaxLength(1000)]
+    public string? UsagePurpose { get; set; }
+
+    [MaxLength(100)]
+    public string? BudgetRange { get; set; }
+
+    [MaxLength(500)]
+    public string? InstallationAddress { get; set; }
+
+    [MaxLength(200)]
+    public string? PreferredInstallationTime { get; set; }
+
+    [MaxLength(1000)]
+    public string? Preferences { get; set; }
+
+    [MaxLength(2000)]
+    public string? CustomerNote { get; set; }
+
+    [MaxLength(30)]
+    public string? ContactMethod { get; set; }
+
+    [MaxLength(2000)]
+    public string? ChatbotSummary { get; set; }
+}
+public sealed class AssignChatStaffRequest
+{
+    public int? StaffAccountId { get; set; }
+}
+

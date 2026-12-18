@@ -1,0 +1,17 @@
+# Frontend
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+
+# Backend
+bin/
+obj/
+.vs/
+*.user
+*.suo
+
+# Secrets
+appsettings.Development.json
+secrets.json

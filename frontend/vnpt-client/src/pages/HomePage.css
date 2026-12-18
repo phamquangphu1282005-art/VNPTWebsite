@@ -1,0 +1,142 @@
+.home-about-section {
+  padding: 75px 0;
+  background: #f3f8fc;
+}
+
+.home-about-container {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 55px;
+}
+
+.home-about-image {
+  height: 340px;
+  overflow: hidden;
+  border-radius: 18px;
+  background: #fff;
+}
+
+.home-about-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+}
+
+.home-about-image-tag {
+  position: absolute;
+  left: 20px;
+  bottom: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 16px 22px;
+  color: white;
+  background: rgba(0, 65, 120, 0.88);
+  border-radius: 12px;
+}
+
+.home-about-image-tag strong {
+  font-size: 25px;
+  letter-spacing: 2px;
+}
+
+.home-about-image-tag span {
+  font-size: 13px;
+}
+
+.home-about-label {
+  display: inline-block;
+  margin-bottom: 13px;
+  color: #0072bc;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 2px;
+}
+
+.home-about-content h2 {
+  margin: 0 0 18px;
+  color: #103b67;
+  font-size: clamp(27px, 3vw, 38px);
+  line-height: 1.35;
+}
+
+.home-about-content h2 span {
+  color: #0072bc;
+}
+
+.home-about-content > p {
+  color: #61758a;
+  font-size: 15px;
+  line-height: 1.9;
+  margin-bottom: 24px;
+}
+
+.home-about-highlights {
+  display: grid;
+  gap: 13px;
+  margin-bottom: 27px;
+}
+
+.home-about-highlights div {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+}
+
+.home-about-highlights strong {
+  color: #19a7df;
+  font-size: 17px;
+}
+
+.home-about-highlights span {
+  color: #294b6b;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.home-about-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 15px;
+  padding: 13px 23px;
+  color: white;
+  background: #0072bc;
+  border-radius: 8px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: 0.25s ease;
+}
+
+.home-about-button:hover {
+  background: #00549a;
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(0, 84, 154, 0.2);
+}
+
+.home-about-button span {
+  font-size: 19px;
+}
+
+@media (max-width: 768px) {
+  .home-about-section {
+    padding: 45px 0;
+  }
+
+  .home-about-container {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+
+  .home-about-image,
+  .home-about-image img {
+    min-height: 250px;
+    height: 250px;
+  }
+
+  .home-about-content h2 {
+    font-size: 27px;
+  }
+}

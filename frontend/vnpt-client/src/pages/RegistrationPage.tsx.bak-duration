@@ -1,0 +1,299 @@
+
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import {
+  getServices,
+  type Service,
+  type ServicePackage,
+  formatPrice,
+} from '../services/api'
+import { createRegistration } from '../services/registrationApi'
+
+function RegistrationPage() {
+  const [searchParams] = useSearchParams()
+
+  const [services, setServices] = useState<Service[]>([])
+  const [selectedServiceId, setSelectedServiceId] = useState('')
+  const [selectedPackageId, setSelectedPackageId] = useState('')
+  const [packages, setPackages] = useState<ServicePackage[]>([])
+
+  const [fullName, setFullName] = useState('')
+  const [phoneNumber, setPhoneNumber] = useState('')
+  const [email, setEmail] = useState('')
+  const [installationAddress, setInstallationAddress] = useState('')
+  const [customerNote, setCustomerNote] = useState('')
+
+  const [loading, setLoading] = useState(true)
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+
+  useEffect(() => {
+    async function loadServices() {
+      try {
+        const data = await getServices()
+        setServices(data)
+
+        const serviceSlug = searchParams.get('service')
+        const packageCode = searchParams.get('package')
+
+        const matchedService = data.find(
+          (service) => service.slug === serviceSlug,
+        ) ?? data[0]
+
+        if (matchedService) {
+          setSelectedServiceId(String(matchedService.serviceId))
+
+          const matchedPackage = matchedService.packages.find(
+            (item) => item.packageCode === packageCode,
+          )
+
+          if (matchedPackage) {
+            setSelectedPackageId(
+              String(matchedPackage.servicePackageId),
+            )
+          }
+        }
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Không thể tải danh sách dịch vụ.',
+        )
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    loadServices()
+  }, [searchParams])
+
+  useEffect(() => {
+    const selectedService = services.find(
+      (item) => String(item.serviceId) === selectedServiceId,
+    )
+
+    setPackages(selectedService?.packages ?? [])
+
+    if (
+      !selectedService?.packages.some(
+        (item) => String(item.servicePackageId) === selectedPackageId,
+      )
+    ) {
+      setSelectedPackageId('')
+    }
+  }, [services, selectedServiceId])
+
+  async function handleSubmit(
+    event: React.FormEvent<HTMLFormElement>,
+  ) {
+    event.preventDefault()
+    setError('')
+    setSuccess('')
+
+    if (!selectedServiceId) {
+      setError('Vui lòng chọn dịch vụ.')
+      return
+    }
+
+    setSubmitting(true)
+
+    try {
+      const result = await createRegistration({
+        fullName,
+        phoneNumber,
+        email: email || undefined,
+        serviceId: Number(selectedServiceId),
+        servicePackageId: selectedPackageId
+          ? Number(selectedPackageId)
+          : null,
+        installationAddress: installationAddress || undefined,
+        customerNote: customerNote || undefined,
+      })
+
+      setSuccess(
+        `${result.message} Mã yêu cầu: ${result.registrationRequestId}`,
+      )
+
+      setFullName('')
+      setPhoneNumber('')
+      setEmail('')
+      setInstallationAddress('')
+      setCustomerNote('')
+      setSelectedPackageId('')
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Có lỗi xảy ra khi gửi đăng ký.',
+      )
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <section className="services-section registration-section">
+      <div className="container">
+        <div className="section-heading">
+          <div>
+            <span className="section-label">ĐĂNG KÝ TRỰC TUYẾN</span>
+            <h2>Đăng ký dịch vụ VNPT</h2>
+            <p>
+              Điền thông tin bên dưới, nhân viên sẽ liên hệ
+              để tư vấn và xác nhận yêu cầu của bạn.
+            </p>
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="message-box">
+            <div className="loader"></div>
+            <p>Đang tải danh sách dịch vụ...</p>
+          </div>
+        ) : (
+          <form className="registration-form" onSubmit={handleSubmit}>
+            {error && (
+              <div className="registration-alert error-message">
+                {error}
+              </div>
+            )}
+
+            {success && (
+              <div className="registration-alert success-message">
+                {success}
+              </div>
+            )}
+
+            <div className="registration-form-heading">
+              <h3>Thông tin đăng ký</h3>
+              <p>Các trường có dấu * là bắt buộc.</p>
+            </div>
+
+            <div className="registration-grid">
+              <div className="form-group">
+                <label htmlFor="fullName">Họ và tên *</label>
+                <input
+                  id="fullName"
+                  value={fullName}
+                  onChange={(event) => setFullName(event.target.value)}
+                  placeholder="Nhập họ và tên"
+                  maxLength={150}
+                  required
+                />
+              </div>
+
+              <div className="form-group">
+                <label htmlFor="phoneNumber">Số điện thoại *</label>
+                <input
+                  id="phoneNumber"
+                  type="tel"
+                  value={phoneNumber}
+                  onChange={(event) => setPhoneNumber(event.target.value)}
+                  placeholder="Nhập số điện thoại"
+                  maxLength={20}
+                  required
+                />
+              </div>
+
+              <div className="form-group">
+                <label htmlFor="email">Email</label>
+                <input
+                  id="email"
+                  type="email"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  placeholder="Nhập email (nếu có)"
+                  maxLength={150}
+                />
+              </div>
+
+              <div className="form-group">
+                <label htmlFor="service">Dịch vụ muốn đăng ký *</label>
+                <select
+                  id="service"
+                  value={selectedServiceId}
+                  onChange={(event) => {
+                    setSelectedServiceId(event.target.value)
+                    setSelectedPackageId('')
+                  }}
+                  required
+                >
+                  <option value="">-- Chọn dịch vụ --</option>
+                  {services.map((service) => (
+                    <option
+                      key={service.serviceId}
+                      value={service.serviceId}
+                    >
+                      {service.serviceName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="form-group">
+                <label htmlFor="servicePackage">Gói cước</label>
+                <select
+                  id="servicePackage"
+                  value={selectedPackageId}
+                  onChange={(event) =>
+                    setSelectedPackageId(event.target.value)
+                  }
+                  disabled={!packages.length}
+                >
+                  <option value="">-- Chọn gói cước --</option>
+                  {packages.map((item) => (
+                    <option
+                      key={item.servicePackageId}
+                      value={item.servicePackageId}
+                    >
+                      {item.packageName} - {formatPrice(item.price)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="form-group">
+                <label htmlFor="installationAddress">
+                  Địa chỉ lắp đặt
+                </label>
+                <input
+                  id="installationAddress"
+                  value={installationAddress}
+                  onChange={(event) =>
+                    setInstallationAddress(event.target.value)
+                  }
+                  placeholder="Số nhà, đường, phường/xã..."
+                  maxLength={500}
+                />
+              </div>
+
+              <div className="form-group form-group-full">
+                <label htmlFor="customerNote">Ghi chú</label>
+                <textarea
+                  id="customerNote"
+                  value={customerNote}
+                  onChange={(event) => setCustomerNote(event.target.value)}
+                  placeholder="Nội dung cần tư vấn thêm..."
+                  rows={4}
+                  maxLength={2000}
+                />
+              </div>
+            </div>
+
+            <div className="registration-submit">
+              <button type="submit" disabled={submitting}>
+                {submitting ? 'Đang gửi...' : 'Gửi yêu cầu đăng ký →'}
+              </button>
+              <small>
+                Thông tin được sử dụng để tiếp nhận và tư vấn yêu cầu.
+              </small>
+            </div>
+          </form>
+        )}
+      </div>
+    </section>
+  )
+}
+
+export default RegistrationPage
